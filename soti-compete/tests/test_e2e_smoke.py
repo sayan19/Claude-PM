@@ -8,6 +8,8 @@ can also inspect the rendered email/Teams payloads.
 
 from __future__ import annotations
 
+import re
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -24,6 +26,19 @@ from tests.conftest import FakeLLM, fake_response
 FIXTURE = Path(__file__).parent / "fixtures" / "daily_response.jsonl"
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 
+_DATE_RE = re.compile(r'"published_at":\s*"\d{4}-\d{2}-\d{2}"')
+
+
+def _refresh_dates(text: str) -> str:
+    """Rewrite fixture published_at dates to be relative to today.
+
+    The fixture is captured at a point in time; without refresh, recency
+    multipliers shift items out of expected buckets as the clock advances.
+    """
+    today = datetime.now(UTC).date()
+    replacements = iter([today - timedelta(days=n) for n in (1, 2, 3, 14)])
+    return _DATE_RE.sub(lambda _m: f'"published_at": "{next(replacements).isoformat()}"', text)
+
 
 @pytest.fixture
 def workdir(tmp_path, monkeypatch):
@@ -36,7 +51,7 @@ def workdir(tmp_path, monkeypatch):
 
 @pytest.fixture
 def fixture_text() -> str:
-    return FIXTURE.read_text(encoding="utf-8")
+    return _refresh_dates(FIXTURE.read_text(encoding="utf-8"))
 
 
 def _patched_bootstrap(monkeypatch, workdir: Path, fixture_text: str) -> FakeLLM:
